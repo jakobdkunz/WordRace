@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Semantic Dictionary Game</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Semantic Dictionary Game</p>
+          <h1 id="wordTitle">Loading...</h1>
+        </div>
+        <button id="newGameButton" type="button">New game</button>
+      </header>
+
+      <section class="status">
+        <div>
+          <span class="label">Target</span>
+          <strong id="targetWord">...</strong>
+        </div>
+        <div>
+          <span class="label">Moves</span>
+          <strong id="moveCount">0</strong>
+        </div>
+      </section>
+
+      <nav id="path" class="path" aria-label="Current path"></nav>
+
+      <section id="playArea" class="play-area">
+        <div class="panel-head">
+          <h2>Nearby Words</h2>
+          <div class="assist-controls">
+            <button id="hintButton" type="button">Hint</button>
+            <button id="revealPathButton" type="button">Reveal Path</button>
+          </div>
+        </div>
+        <div id="assistOutput" class="assist-output" aria-live="polite"></div>
+        <div id="neighbors" class="neighbor-grid"></div>
+      </section>
+    </main>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
