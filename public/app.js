@@ -1,7 +1,7 @@
 const cache = new Map();
 const pathCache = new Map();
 const preloading = new Set();
-const DISPLAY_NEIGHBOR_COUNT = 15;
+const DISPLAY_NEIGHBOR_COUNT = 16;
 const MIN_PROGRESSIVE_OPTIONS = 3;
 let graphPromise = null;
 let assistRunId = 0;
@@ -11,7 +11,11 @@ const state = {
   target: null,
   path: [],
   hints: new Set(),
-  visibleNeighbors: []
+  revealPath: false,
+  revealWord: null,
+  celebratedWinKey: null,
+  visibleNeighbors: [],
+  undoSnapshot: null
 };
 
 const els = {
@@ -19,12 +23,17 @@ const els = {
   target: document.querySelector("#targetWord"),
   moves: document.querySelector("#moveCount"),
   path: document.querySelector("#path"),
+  currentPathWord: document.querySelector("#currentPathWord"),
+  undo: document.querySelector("#undoButton"),
   playArea: document.querySelector("#playArea"),
   assistOutput: document.querySelector("#assistOutput"),
   neighbors: document.querySelector("#neighbors"),
   hint: document.querySelector("#hintButton"),
   revealPath: document.querySelector("#revealPathButton"),
-  newGame: document.querySelector("#newGameButton")
+  newGame: document.querySelector("#newGameButton"),
+  detailsDialog: document.querySelector("#detailsDialog"),
+  detailsContent: document.querySelector("#detailsContent"),
+  detailsClose: document.querySelector("#detailsCloseButton")
 };
 
 function entryUrl(word) {
@@ -220,20 +229,36 @@ async function refreshVisibleNeighbors(entry) {
 
 function renderPath() {
   els.path.replaceChildren();
-  for (const word of state.path) {
-    const span = document.createElement("span");
-    span.textContent = word;
-    els.path.append(span);
+  const currentWord = state.path[state.path.length - 1] || state.current || "";
+  els.currentPathWord.textContent = currentWord;
+
+  for (const [index, word] of state.path.slice(0, -1).entries()) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "path-word";
+    button.textContent = word;
+    button.addEventListener("click", () => navigateToPathIndex(index));
+    els.path.append(button);
   }
+  els.undo.disabled = state.path.length <= 1 && !state.undoSnapshot;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    els.path.scrollLeft = els.path.scrollWidth;
+  }));
 }
 
-function resetAssist() {
+function resetAssist({ preserveReveal = false } = {}) {
   assistRunId += 1;
   state.hints = new Set();
+  if (!preserveReveal) {
+    state.revealPath = false;
+    state.revealWord = null;
+  }
   state.visibleNeighbors = [];
   els.assistOutput.replaceChildren();
   els.hint.disabled = false;
   els.revealPath.disabled = false;
+  els.revealPath.classList.toggle("active", state.revealPath);
+  els.revealPath.setAttribute("aria-pressed", String(state.revealPath));
 }
 
 function setAssistBusy(isBusy) {
@@ -241,50 +266,177 @@ function setAssistBusy(isBusy) {
   els.revealPath.disabled = isBusy;
 }
 
-function renderAssistMessage(message) {
-  els.assistOutput.replaceChildren();
-  const paragraph = document.createElement("p");
-  paragraph.className = "message";
-  paragraph.textContent = message;
-  els.assistOutput.append(paragraph);
+function setRevealPath(isActive, word = null) {
+  state.revealPath = isActive;
+  state.revealWord = isActive ? word : null;
+  els.revealPath.classList.toggle("active", isActive);
+  els.revealPath.setAttribute("aria-pressed", String(isActive));
 }
 
-function renderAssistPath(path) {
-  els.assistOutput.replaceChildren();
+function launchWinConfetti() {
+  if (typeof window.confetti !== "function") return;
+  const defaults = {
+    disableForReducedMotion: true,
+    origin: { x: 0.5, y: 0.43 },
+    colors: ["#7c3aed", "#9a5b2f", "#256d85", "#2f8f72", "#d9a441", "#d64f6f"],
+    ticks: 260,
+    zIndex: 20
+  };
+
+  window.confetti({
+    ...defaults,
+    particleCount: 110,
+    spread: 92,
+    startVelocity: 44,
+    gravity: 0.9,
+    scalar: 0.88
+  });
+
+  window.confetti({
+    ...defaults,
+    particleCount: 70,
+    spread: 142,
+    startVelocity: 28,
+    gravity: 0.78,
+    decay: 0.91,
+    scalar: 0.72
+  });
+}
+
+function pathMoveText(path) {
+  const moves = Math.max(0, path.length - 1);
+  return `${moves} ${moves === 1 ? "move" : "moves"}`;
+}
+
+function createWordPath(path) {
   const wrapper = document.createElement("div");
-  wrapper.className = "assist-path";
-  for (const word of path) {
-    const span = document.createElement("span");
-    span.textContent = word;
-    wrapper.append(span);
+  wrapper.className = "details-path";
+
+  for (const [index, word] of path.entries()) {
+    const item = document.createElement("span");
+    item.className = "details-word";
+    item.textContent = word;
+    wrapper.append(item);
+
+    if (index < path.length - 1) {
+      const divider = document.createElement("span");
+      divider.className = "details-divider";
+      divider.textContent = "/";
+      wrapper.append(divider);
+    }
   }
-  els.assistOutput.append(wrapper);
+
+  return wrapper;
+}
+
+function createDetailsSection(title, path) {
+  const section = document.createElement("section");
+  section.className = "details-section";
+
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+
+  const count = document.createElement("p");
+  count.className = "details-count";
+  count.textContent = path ? pathMoveText(path) : "No path found";
+
+  section.append(heading, count);
+  if (path) section.append(createWordPath(path));
+  return section;
+}
+
+async function openWinDetails() {
+  const playerPath = [...state.path];
+  els.detailsContent.replaceChildren();
+
+  const loading = document.createElement("p");
+  loading.className = "message";
+  loading.textContent = "Calculating shortest path...";
+  els.detailsContent.append(loading);
+
+  if (typeof els.detailsDialog.showModal === "function") {
+    els.detailsDialog.showModal();
+  } else {
+    els.detailsDialog.setAttribute("open", "");
+  }
+
+  const shortest = await shortestPath(playerPath[0], state.target);
+  els.detailsContent.replaceChildren(
+    createDetailsSection("Your path", playerPath),
+    createDetailsSection("Shortest path", shortest)
+  );
+}
+
+async function updateRevealWord() {
+  if (!state.revealPath) return;
+  const path = await shortestPath(state.current, state.target);
+  setRevealPath(Boolean(path?.[1]), path?.[1] || null);
 }
 
 function render(entry) {
-  els.title.textContent = entry.word;
+  if (els.title) els.title.textContent = entry.word;
   els.target.textContent = state.target;
   els.moves.textContent = String(Math.max(0, state.path.length - 1));
   renderPath();
 
   const isWin = entry.word === state.target;
   els.playArea.classList.toggle("win", isWin);
+  els.neighbors.classList.toggle("win-layout", isWin);
   els.hint.disabled = isWin;
   els.revealPath.disabled = isWin;
+  els.revealPath.classList.toggle("active", !isWin && state.revealPath);
+  els.revealPath.setAttribute("aria-pressed", String(!isWin && state.revealPath));
 
   els.neighbors.replaceChildren();
   if (isWin) {
-    const message = document.createElement("p");
-    message.className = "message";
-    message.textContent = `You found ${state.target} in ${Math.max(0, state.path.length - 1)} moves.`;
-    els.neighbors.append(message);
+    const moves = Math.max(0, state.path.length - 1);
+    const panel = document.createElement("div");
+    panel.className = "win-panel";
+
+    const title = document.createElement("h2");
+    title.textContent = "You found it!";
+
+    const word = document.createElement("strong");
+    word.className = "win-word";
+    word.textContent = state.target;
+
+    const summary = document.createElement("p");
+    summary.className = "win-summary";
+    summary.textContent = `Solved in ${moves} ${moves === 1 ? "move" : "moves"}.`;
+
+    const detailsButton = document.createElement("button");
+    detailsButton.type = "button";
+    detailsButton.className = "win-details";
+    detailsButton.textContent = "Details";
+    detailsButton.addEventListener("click", openWinDetails);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "win-new-game";
+    button.textContent = "New game →";
+    button.addEventListener("click", newGame);
+
+    panel.append(title, word, summary, detailsButton, button);
+    els.neighbors.append(panel);
+
+    const winKey = `${state.current}:${state.target}:${state.path.length}`;
+    if (state.celebratedWinKey !== winKey) {
+      state.celebratedWinKey = winKey;
+      requestAnimationFrame(launchWinConfetti);
+    }
     return;
   }
 
   for (const neighbor of state.visibleNeighbors) {
     const score = neighbor.displayScore ?? neighbor.score;
     const link = document.createElement("a");
-    link.className = state.hints.has(neighbor.word) ? "neighbor hint" : "neighbor";
+    const classes = ["neighbor"];
+    if (state.revealWord === neighbor.word) {
+      classes.push("reveal");
+    } else if (state.hints.has(neighbor.word)) {
+      classes.push("hint");
+    }
+    link.className = classes.join(" ");
     link.href = `?word=${encodeURIComponent(neighbor.word)}&target=${encodeURIComponent(state.target)}`;
     link.innerHTML = `<span>${neighbor.word}</span><span class="score">${score.toFixed(3)}</span>`;
     link.addEventListener("click", (event) => {
@@ -296,7 +448,7 @@ function render(entry) {
 }
 
 async function navigate(word, push = false) {
-  if (push) resetAssist();
+  if (push) resetAssist({ preserveReveal: state.revealPath });
   let entry;
   try {
     entry = await loadEntry(word);
@@ -305,8 +457,13 @@ async function navigate(word, push = false) {
     return false;
   }
   state.current = word;
-  if (push) state.path = [...state.path, word];
+  if (word !== state.target) state.celebratedWinKey = null;
+  if (push) {
+    state.undoSnapshot = null;
+    state.path = [...state.path, word];
+  }
 
+  await updateRevealWord();
   state.visibleNeighbors = graphNeighbors(entry);
   render(entry);
   for (const neighbor of state.visibleNeighbors) preload(neighbor.word);
@@ -318,9 +475,51 @@ async function navigate(word, push = false) {
   return true;
 }
 
+async function navigateToPathIndex(index) {
+  if (index < 0 || index >= state.path.length - 1) return;
+  const nextPath = state.path.slice(0, index + 1);
+  const word = nextPath[nextPath.length - 1];
+  state.undoSnapshot = {
+    word: state.current,
+    path: [...state.path]
+  };
+  resetAssist({ preserveReveal: state.revealPath });
+  state.path = nextPath;
+  const loaded = await navigate(word, false);
+  if (loaded) {
+    history.pushState({ word, target: state.target, path: state.path }, "", `?word=${encodeURIComponent(word)}&target=${encodeURIComponent(state.target)}`);
+  }
+}
+
+async function undoMove() {
+  if (state.undoSnapshot) {
+    const snapshot = state.undoSnapshot;
+    state.undoSnapshot = null;
+    resetAssist({ preserveReveal: state.revealPath });
+    state.path = [...snapshot.path];
+    const loaded = await navigate(snapshot.word, false);
+    if (loaded) {
+      history.pushState({ word: snapshot.word, target: state.target, path: state.path }, "", `?word=${encodeURIComponent(snapshot.word)}&target=${encodeURIComponent(state.target)}`);
+    }
+    return;
+  }
+
+  if (state.path.length <= 1) return;
+  resetAssist({ preserveReveal: state.revealPath });
+  const nextPath = state.path.slice(0, -1);
+  const word = nextPath[nextPath.length - 1];
+  state.path = nextPath;
+  const loaded = await navigate(word, false);
+  if (loaded) {
+    history.pushState({ word, target: state.target, path: state.path }, "", `?word=${encodeURIComponent(word)}&target=${encodeURIComponent(state.target)}`);
+  }
+}
+
 async function newGame() {
   resetAssist();
-  els.title.textContent = "Loading...";
+  state.undoSnapshot = null;
+  state.celebratedWinKey = null;
+  if (els.title) els.title.textContent = "Loading...";
   els.neighbors.innerHTML = '<p class="message">Choosing a start and target...</p>';
 
   const game = await randomGame();
@@ -341,22 +540,38 @@ async function newGame() {
 
 window.addEventListener("popstate", async (event) => {
   if (!event.state) return;
-  resetAssist();
+  resetAssist({ preserveReveal: state.revealPath });
+  state.undoSnapshot = null;
   state.current = event.state.word;
   state.target = event.state.target;
   state.path = event.state.path || [event.state.word];
   const entry = await loadEntry(event.state.word);
+  await updateRevealWord();
   state.visibleNeighbors = graphNeighbors(entry);
   render(entry);
   refreshVisibleNeighbors(entry).catch(() => {});
 });
 
+els.detailsClose.addEventListener("click", () => els.detailsDialog.close());
+els.detailsDialog.addEventListener("click", (event) => {
+  if (event.target === els.detailsDialog) els.detailsDialog.close();
+});
+
+els.undo.addEventListener("click", undoMove);
 els.hint.addEventListener("click", async () => {
   const runId = ++assistRunId;
+  setRevealPath(false);
+  els.assistOutput.replaceChildren();
   setAssistBusy(true);
-  renderAssistMessage("Calculating hint...");
 
   try {
+    if (state.visibleNeighbors.some((neighbor) => neighbor.word === state.target)) {
+      state.hints = new Set([state.target]);
+      const entry = await loadEntry(state.current);
+      render(entry);
+      return;
+    }
+
     const currentPath = await shortestPath(state.current, state.target);
     const currentDistance = currentPath ? currentPath.length - 1 : Infinity;
     const ranked = await Promise.all(state.visibleNeighbors.map(async (neighbor) => {
@@ -377,36 +592,34 @@ els.hint.addEventListener("click", async () => {
     state.hints = new Set(best.map((item) => item.word));
     const entry = await loadEntry(state.current);
     render(entry);
-
-    if (best.length) {
-      renderAssistMessage(`Closest options: ${best.map((item) => `${item.word} (${item.distance})`).join(", ")}`);
-    } else if (Number.isFinite(currentDistance)) {
-      renderAssistMessage("No closer moves visible from here.");
-    } else {
-      renderAssistMessage("No path found from here.");
-    }
   } catch {
-    if (runId === assistRunId) renderAssistMessage("Could not calculate a hint from here.");
+    if (runId === assistRunId) state.hints = new Set();
   } finally {
     if (runId === assistRunId) setAssistBusy(false);
   }
 });
 
 els.revealPath.addEventListener("click", async () => {
+  if (state.revealPath) {
+    const entry = await loadEntry(state.current);
+    setRevealPath(false);
+    render(entry);
+    return;
+  }
+
   const runId = ++assistRunId;
+  state.hints = new Set();
+  els.assistOutput.replaceChildren();
   setAssistBusy(true);
-  renderAssistMessage("Calculating path...");
 
   try {
     const path = await shortestPath(state.current, state.target);
     if (runId !== assistRunId) return;
-    if (path) {
-      renderAssistPath(path);
-    } else {
-      renderAssistMessage("No path found from here.");
-    }
+    setRevealPath(Boolean(path?.[1]), path?.[1] || null);
+    const entry = await loadEntry(state.current);
+    render(entry);
   } catch {
-    if (runId === assistRunId) renderAssistMessage("Could not calculate a path from here.");
+    if (runId === assistRunId) setRevealPath(false);
   } finally {
     if (runId === assistRunId) setAssistBusy(false);
   }

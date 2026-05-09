@@ -2,46 +2,58 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Semantic Dictionary Game</title>
     <link rel="stylesheet" href="./styles.css">
   </head>
   <body>
     <main class="shell">
       <header class="topbar">
-        <div>
-          <p class="eyebrow">Semantic Dictionary Game</p>
-          <h1 id="wordTitle">Loading...</h1>
+        <div class="wordmark">WordRace</div>
+        <div class="top-actions">
+          <button id="newGameButton" type="button">New game</button>
         </div>
-        <button id="newGameButton" type="button">New game</button>
       </header>
 
       <section class="status">
-        <div>
-          <span class="label">Target</span>
+        <div class="target-status">
+          <span class="target-prompt">Find the word:</span>
           <strong id="targetWord">...</strong>
-        </div>
-        <div>
-          <span class="label">Moves</span>
-          <strong id="moveCount">0</strong>
         </div>
       </section>
 
-      <nav id="path" class="path" aria-label="Current path"></nav>
+      <div class="word-nav">
+        <nav id="path" class="path" aria-label="Current path"></nav>
+        <button id="currentPathWord" class="path-word current" type="button" disabled>Loading...</button>
+        <div class="word-nav-actions">
+          <strong id="moveCount" class="move-count">0</strong>
+          <button id="undoButton" class="undo-button" type="button">Undo</button>
+        </div>
+      </div>
 
       <section id="playArea" class="play-area">
-        <div class="panel-head">
-          <h2>Nearby Words</h2>
-          <div class="assist-controls">
-            <button id="hintButton" type="button">Hint</button>
-            <button id="revealPathButton" type="button">Reveal Path</button>
-          </div>
-        </div>
         <div id="assistOutput" class="assist-output" aria-live="polite"></div>
         <div id="neighbors" class="neighbor-grid"></div>
+        <div class="assist-controls">
+          <button id="hintButton" type="button">Hint</button>
+          <button id="revealPathButton" type="button" aria-pressed="false">Reveal Path</button>
+        </div>
       </section>
     </main>
 
+    <dialog id="detailsDialog" class="details-dialog" aria-labelledby="detailsTitle">
+      <div class="details-modal">
+        <div class="details-head">
+          <h2 id="detailsTitle">Game details</h2>
+        </div>
+        <div id="detailsContent" class="details-content"></div>
+        <div class="details-foot">
+          <button id="detailsCloseButton" class="details-close" type="button">Close</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script src="./vendor/confetti.browser.js"></script>
     <script type="module" src="./app.js"></script>
   </body>
 </html>
