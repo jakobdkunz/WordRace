@@ -3,6 +3,7 @@ const pathCache = new Map();
 const preloading = new Set();
 const DISPLAY_NEIGHBOR_COUNT = 15;
 const MIN_PROGRESSIVE_OPTIONS = 3;
+let graphPromise = null;
 let assistRunId = 0;
 
 const state = {
@@ -51,6 +52,11 @@ function graphNeighbors(entry) {
   return entry.neighbors.slice(0, DISPLAY_NEIGHBOR_COUNT);
 }
 
+async function loadGraph() {
+  if (!graphPromise) graphPromise = loadJson("./data/graph.json");
+  return graphPromise;
+}
+
 function pathKey(start, target) {
   return `${start}\t${target}`;
 }
@@ -67,6 +73,7 @@ async function shortestPath(start, target) {
   const key = pathKey(start, target);
   if (pathCache.has(key)) return pathCache.get(key);
 
+  const graph = await loadGraph();
   const queue = [start];
   const previous = new Map([[start, null]]);
   let index = 0;
@@ -74,21 +81,14 @@ async function shortestPath(start, target) {
 
   while (index < queue.length && !result) {
     const word = queue[index++];
-    let entry;
-    try {
-      entry = await loadEntry(word);
-    } catch {
-      continue;
-    }
-
-    for (const neighbor of graphNeighbors(entry)) {
-      if (previous.has(neighbor.word)) continue;
-      previous.set(neighbor.word, word);
-      if (neighbor.word === target) {
+    for (const neighbor of graph[word] || []) {
+      if (previous.has(neighbor)) continue;
+      previous.set(neighbor, word);
+      if (neighbor === target) {
         result = buildPath(previous, target);
         break;
       }
-      queue.push(neighbor.word);
+      queue.push(neighbor);
     }
   }
 
@@ -208,6 +208,16 @@ async function selectVisibleNeighbors(entry) {
   return visible;
 }
 
+async function refreshVisibleNeighbors(entry) {
+  const word = entry.word;
+  const target = state.target;
+  const visible = await selectVisibleNeighbors(entry);
+  if (state.current !== word || state.target !== target) return;
+  state.visibleNeighbors = visible;
+  render(entry);
+  for (const neighbor of visible) preload(neighbor.word);
+}
+
 function renderPath() {
   els.path.replaceChildren();
   for (const word of state.path) {
@@ -297,9 +307,10 @@ async function navigate(word, push = false) {
   state.current = word;
   if (push) state.path = [...state.path, word];
 
-  state.visibleNeighbors = await selectVisibleNeighbors(entry);
+  state.visibleNeighbors = graphNeighbors(entry);
   render(entry);
   for (const neighbor of state.visibleNeighbors) preload(neighbor.word);
+  refreshVisibleNeighbors(entry).catch(() => {});
 
   if (push) {
     history.pushState({ word, target: state.target, path: state.path }, "", `?word=${encodeURIComponent(word)}&target=${encodeURIComponent(state.target)}`);
@@ -320,9 +331,10 @@ async function newGame() {
   state.path = [start];
 
   const entry = await loadEntry(start);
-  state.visibleNeighbors = await selectVisibleNeighbors(entry);
+  state.visibleNeighbors = graphNeighbors(entry);
   render(entry);
   for (const neighbor of state.visibleNeighbors) preload(neighbor.word);
+  refreshVisibleNeighbors(entry).catch(() => {});
 
   history.replaceState({ word: start, target, path: state.path }, "", `?word=${encodeURIComponent(start)}&target=${encodeURIComponent(target)}`);
 }
@@ -334,8 +346,9 @@ window.addEventListener("popstate", async (event) => {
   state.target = event.state.target;
   state.path = event.state.path || [event.state.word];
   const entry = await loadEntry(event.state.word);
-  state.visibleNeighbors = await selectVisibleNeighbors(entry);
+  state.visibleNeighbors = graphNeighbors(entry);
   render(entry);
+  refreshVisibleNeighbors(entry).catch(() => {});
 });
 
 els.hint.addEventListener("click", async () => {

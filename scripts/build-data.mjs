@@ -445,6 +445,9 @@ function buildGames(endpointWords) {
 const endpointWords = words.filter((word) => !nameWords.has(word));
 const playableEndpointWords = endpointWords.filter((word) => !ENDPOINT_EXCLUDED_WORDS.has(word));
 const games = buildGames(playableEndpointWords);
+const graph = Object.fromEntries(
+  words.map((word) => [word, displayNeighborsFor(word).map((neighbor) => neighbor.word)])
+);
 
 rmSync(OUT_DIR, { recursive: true, force: true });
 
@@ -455,6 +458,8 @@ for (const word of words) {
     neighbors: neighbors.get(word) || []
   });
 }
+
+writeJson(join(OUT_DIR.pathname, "graph.json"), graph);
 
 const randomShards = Array.from({ length: SHARD_COUNT }, () => []);
 playableEndpointWords.forEach((word, index) => randomShards[index % SHARD_COUNT].push(word));
@@ -484,6 +489,7 @@ writeJson(join(OUT_DIR.pathname, "manifest.json"), {
   dictionaryWordCount: candidateWords.length,
   neighborCount: DISPLAY_NEIGHBOR_COUNT,
   storedNeighborCount: STORED_NEIGHBOR_COUNT,
+  graphPath: "graph.json",
   minGameDistance: MIN_GAME_DISTANCE,
   maxGameDistance: MAX_GAME_DISTANCE,
   gameCandidatePoolPerStart: GAME_CANDIDATE_POOL_PER_START,
