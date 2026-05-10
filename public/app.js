@@ -434,6 +434,10 @@ function pathForMode(mode) {
   return mode === "freeplay" ? FREEPLAY_PATH : DAILY_PATH;
 }
 
+function updateDocumentTitle() {
+  document.title = state.mode === "freeplay" ? "WordRace — Freeplay" : "WordRace — Semantic Scavenger Hunt!";
+}
+
 function saveGameState() {
   if (!state.current || !state.target) return;
   const snapshot = gameSnapshot();
@@ -878,6 +882,7 @@ async function startGame({ start, target, mode = "freeplay", puzzleNumber = toda
   state.puzzleNumber = puzzleNumber;
   state.current = path[path.length - 1] || start;
   state.target = target;
+  updateDocumentTitle();
   state.path = [...path];
   state.moveTypes = [...moveTypes];
   state.hintedPages = new Set(hintedPages);
