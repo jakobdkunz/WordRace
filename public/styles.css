@@ -47,7 +47,7 @@ button:focus-visible,
 .topbar,
 .status {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 20px;
 }
@@ -101,6 +101,24 @@ button {
   padding: 10px 14px;
 }
 
+.outline-button {
+  border-color: rgba(37, 109, 133, 0.55);
+  background: transparent;
+  color: var(--accent);
+}
+
+.help-button {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.08rem;
+  line-height: 1;
+}
+
 button:disabled {
   cursor: wait;
   opacity: 0.62;
@@ -134,6 +152,7 @@ button:disabled {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -144,16 +163,19 @@ button:disabled {
 }
 
 .path {
-  align-self: end;
+  grid-column: 1;
+  grid-row: 2;
+  align-self: center;
   display: flex;
   flex-wrap: nowrap;
+  align-items: baseline;
   width: 100%;
   max-width: 100%;
   min-width: 0;
   justify-content: flex-end;
   gap: 8px;
-  min-height: 30px;
-  margin: 4px 0 10px;
+  min-height: 1em;
+  margin: 0;
   color: var(--muted);
   font-size: 0.94rem;
   overflow-x: auto;
@@ -190,13 +212,15 @@ button:disabled {
 
 .path-word.current {
   grid-column: 2;
-  align-self: end;
-  margin-bottom: 6px;
-  color: var(--accent);
+  grid-row: 2;
+  align-self: center;
+  margin-bottom: 0;
+  color: var(--muted);
   cursor: default;
-  font-size: clamp(1.45rem, 3vw, 2.4rem);
-  line-height: 0.95;
-  max-width: min(58vw, 620px);
+  font-size: 0.94rem;
+  font-weight: 850;
+  line-height: 1;
+  max-width: min(38vw, 420px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -210,15 +234,13 @@ button:disabled {
 }
 
 .word-nav-actions {
-  grid-column: 3;
-  justify-self: end;
-  display: grid;
-  justify-items: end;
-  gap: 4px;
-  min-width: 58px;
+  display: contents;
 }
 
 .move-count {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
   color: var(--ink);
   font-size: 1.58rem;
   font-weight: 850;
@@ -226,6 +248,10 @@ button:disabled {
 }
 
 .undo-button {
+  grid-column: 3;
+  grid-row: 2;
+  align-self: center;
+  justify-self: end;
   position: static;
   transform: none;
   min-width: 0;
@@ -316,19 +342,14 @@ h2 {
 
 .neighbor {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   min-height: 54px;
   align-items: center;
+  justify-items: center;
   padding: 10px 12px;
-  text-align: left;
+  text-align: center;
   text-decoration: none;
-}
-
-.score {
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 0.82rem;
 }
 
 .neighbor.hint {
@@ -338,19 +359,11 @@ h2 {
   box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.22);
 }
 
-.neighbor.hint .score {
-  color: rgba(255, 255, 255, 0.74);
-}
-
 .neighbor.reveal {
   border-color: var(--reveal);
   background: var(--reveal);
   color: var(--reveal-dark);
   box-shadow: 0 0 0 3px rgba(154, 91, 47, 0.2);
-}
-
-.neighbor.reveal .score {
-  color: rgba(255, 255, 255, 0.74);
 }
 
 button:active,
@@ -360,6 +373,10 @@ button:active,
 
 .assist-controls button:active {
   background: var(--secondary-dark);
+}
+
+.outline-button:active {
+  background: rgba(37, 109, 133, 0.12);
 }
 
 .assist-controls button.active:active,
@@ -384,6 +401,11 @@ button:active,
 
   .assist-controls button:hover {
     background: var(--secondary-dark);
+  }
+
+  .outline-button:hover {
+    background: rgba(37, 109, 133, 0.1);
+    color: var(--accent-dark);
   }
 
   .assist-controls button.active:hover,
@@ -440,12 +462,20 @@ button:active,
 }
 
 .win-details,
+.win-copy,
 .win-new-game {
   min-width: 146px;
 }
 
 .win-details {
   margin-top: 8px;
+}
+
+.win-puzzle {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.95rem;
+  font-weight: 850;
 }
 
 .win-new-game {
@@ -463,6 +493,10 @@ button:active,
   border: 0;
   background: transparent;
   color: var(--ink);
+}
+
+.howto-dialog {
+  width: min(520px, calc(100vw - 28px));
 }
 
 .details-dialog::backdrop {
@@ -497,6 +531,28 @@ button:active,
   max-height: calc(min(720px, calc(100dvh - 36px)) - 136px);
   overflow: auto;
   padding: 20px;
+}
+
+.howto-content {
+  text-align: center;
+}
+
+.howto-content p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.08rem;
+  font-weight: 650;
+  line-height: 1.55;
+}
+
+.howto-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  justify-self: center;
+  max-width: 100%;
 }
 
 .details-foot {
@@ -602,10 +658,18 @@ button:active,
     white-space: nowrap;
   }
 
+  #howToButton {
+    width: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    font-size: 1rem;
+  }
+
   .status {
     display: flex;
     justify-content: center;
-    margin: 0 0 2px;
+    margin: 6px 0 2px;
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -656,9 +720,9 @@ button:active,
   }
 
   .path {
-    align-self: end;
+    align-self: center;
     min-height: 0;
-    margin: 0 0 5px;
+    margin: 0;
     padding: 0;
     font-size: 0.82rem;
     overflow-x: auto;
@@ -677,18 +741,17 @@ button:active,
   }
 
   .path-word.current {
-    font-size: clamp(1.25rem, 6.5vw, 2rem);
-    line-height: 0.95;
-    margin-bottom: 5px;
-    max-width: min(68vw, 340px);
+    font-size: 0.92rem;
+    line-height: 1;
+    margin-bottom: 0;
+    max-width: min(42vw, 260px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .word-nav-actions {
-    min-width: 46px;
-    gap: 2px;
+    display: contents;
   }
 
   .move-count {
@@ -716,6 +779,7 @@ button:active,
 
   .play-area.win {
     grid-template-rows: minmax(0, 1fr);
+    padding-top: 12px;
   }
 
   .panel-head {
@@ -750,7 +814,7 @@ button:active,
   .neighbor-grid {
     min-height: 0;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(8, minmax(0, 1fr));
+    grid-template-rows: repeat(6, minmax(0, 1fr));
     gap: 6px;
   }
 
@@ -776,8 +840,7 @@ button:active,
   }
 
   .neighbor {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr);
     min-height: 0;
     height: 100%;
     padding: 7px 8px;
@@ -790,10 +853,6 @@ button:active,
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .score {
-    font-size: 0.72rem;
   }
 }
 
@@ -844,6 +903,14 @@ button:active,
     white-space: nowrap;
   }
 
+  #howToButton {
+    width: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    font-size: 0.92rem;
+  }
+
   .status {
     grid-row: 1;
     grid-column: 1;
@@ -876,7 +943,7 @@ button:active,
 
   .path {
     min-height: 0;
-    margin: 0 0 4px;
+    margin: 0;
     padding: 0;
     font-size: 0.76rem;
     overflow-x: auto;
@@ -890,18 +957,17 @@ button:active,
   }
 
   .path-word.current {
-    font-size: 1.34rem;
-    line-height: 0.95;
-    margin-bottom: 4px;
-    max-width: min(58vw, 440px);
+    font-size: 0.82rem;
+    line-height: 1;
+    margin-bottom: 0;
+    max-width: min(32vw, 280px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .word-nav-actions {
-    min-width: 44px;
-    gap: 1px;
+    display: contents;
   }
 
   .move-count {
@@ -941,7 +1007,7 @@ button:active,
   .neighbor-grid {
     min-height: 0;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-template-rows: repeat(4, minmax(0, 1fr));
+    grid-template-rows: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
 
@@ -954,7 +1020,6 @@ button:active,
   .neighbor {
     min-height: 0;
     height: 100%;
-    gap: 6px;
     padding: 6px 8px;
     overflow: hidden;
     font-size: 0.84rem;
@@ -965,10 +1030,6 @@ button:active,
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .score {
-    font-size: 0.68rem;
   }
 
   .assist-controls {
@@ -1008,6 +1069,7 @@ button:active,
   }
 
   .win-details,
+  .win-copy,
   .win-new-game {
     min-width: 132px;
     min-height: 34px;

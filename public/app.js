@@ -1,25 +1,39 @@
 const cache = new Map();
 const pathCache = new Map();
 const preloading = new Set();
-const DISPLAY_NEIGHBOR_COUNT = 16;
+const DISPLAY_NEIGHBOR_COUNT = 12;
 const MIN_PROGRESSIVE_OPTIONS = 3;
+const HOW_TO_SEEN_KEY = "wordrace-how-to-seen";
+const SESSION_STATE_KEY = "wordrace-session-state-v1";
+const DAILY_STATE_KEY_PREFIX = "wordrace-daily-state-v1:";
+const DAILY_EPOCH_UTC = Date.UTC(2026, 4, 9);
+const DAY_MS = 24 * 60 * 60 * 1000;
 let graphPromise = null;
 let assistRunId = 0;
 
 const state = {
+  mode: "daily",
+  puzzleNumber: 0,
   current: null,
   target: null,
   path: [],
+  moveTypes: [],
   hints: new Set(),
+  hintsUsed: 0,
   revealPath: false,
   revealWord: null,
   celebratedWinKey: null,
   visibleNeighbors: [],
-  undoSnapshot: null
+  undoSnapshot: null,
+  startedAt: Date.now(),
+  totalPausedMs: 0,
+  pauseStartedAt: null,
+  endedAt: null
 };
 
 const els = {
   title: document.querySelector("#wordTitle"),
+  targetPrompt: document.querySelector("#targetPrompt"),
   target: document.querySelector("#targetWord"),
   moves: document.querySelector("#moveCount"),
   path: document.querySelector("#path"),
@@ -31,6 +45,9 @@ const els = {
   hint: document.querySelector("#hintButton"),
   revealPath: document.querySelector("#revealPathButton"),
   newGame: document.querySelector("#newGameButton"),
+  howTo: document.querySelector("#howToButton"),
+  howToDialog: document.querySelector("#howToDialog"),
+  howToClose: document.querySelector("#howToCloseButton"),
   detailsDialog: document.querySelector("#detailsDialog"),
   detailsContent: document.querySelector("#detailsContent"),
   detailsClose: document.querySelector("#detailsCloseButton")
@@ -119,6 +136,20 @@ async function randomGame() {
   const games = await loadJson(`./data/games/${shard}.json`);
   if (!games.length) return null;
   return games[Math.floor(Math.random() * games.length)];
+}
+
+function todayPuzzleNumber() {
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Math.max(0, Math.floor((todayUtc - DAILY_EPOCH_UTC) / DAY_MS));
+}
+
+async function dailyGame(puzzleNumber = todayPuzzleNumber()) {
+  const puzzles = await loadJson("./data/daily.json");
+  return {
+    ...puzzles[puzzleNumber % puzzles.length],
+    puzzleNumber
+  };
 }
 
 async function chooseTarget(start) {
@@ -230,7 +261,6 @@ async function refreshVisibleNeighbors(entry) {
 function renderPath() {
   els.path.replaceChildren();
   const currentWord = state.path[state.path.length - 1] || state.current || "";
-  els.currentPathWord.textContent = currentWord;
 
   for (const [index, word] of state.path.slice(0, -1).entries()) {
     const button = document.createElement("button");
@@ -240,6 +270,7 @@ function renderPath() {
     button.addEventListener("click", () => navigateToPathIndex(index));
     els.path.append(button);
   }
+  els.currentPathWord.textContent = currentWord;
   els.undo.disabled = state.path.length <= 1 && !state.undoSnapshot;
   requestAnimationFrame(() => requestAnimationFrame(() => {
     els.path.scrollLeft = els.path.scrollWidth;
@@ -303,6 +334,151 @@ function launchWinConfetti() {
   });
 }
 
+function openDialog(dialog) {
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+}
+
+function closeDialog(dialog) {
+  if (typeof dialog.close === "function") {
+    dialog.close();
+  } else {
+    dialog.removeAttribute("open");
+  }
+}
+
+function hasSeenHowTo() {
+  try {
+    return localStorage.getItem(HOW_TO_SEEN_KEY) === "true";
+  } catch {
+    return true;
+  }
+}
+
+function markHowToSeen() {
+  try {
+    localStorage.setItem(HOW_TO_SEEN_KEY, "true");
+  } catch {
+    // Ignore private browsing storage failures.
+  }
+}
+
+function openHowTo({ markSeen = false } = {}) {
+  if (markSeen) markHowToSeen();
+  pauseGameClock();
+  openDialog(els.howToDialog);
+}
+
+function closeHowTo() {
+  markHowToSeen();
+  resumeGameClock();
+  closeDialog(els.howToDialog);
+}
+
+function pauseGameClock() {
+  if (state.endedAt || state.pauseStartedAt) return;
+  state.pauseStartedAt = Date.now();
+  saveGameState();
+}
+
+function resumeGameClock() {
+  if (!state.pauseStartedAt) return;
+  state.totalPausedMs += Date.now() - state.pauseStartedAt;
+  state.pauseStartedAt = null;
+  saveGameState();
+}
+
+function elapsedGameMs(now = Date.now()) {
+  const activePauseMs = state.pauseStartedAt ? now - state.pauseStartedAt : 0;
+  return Math.max(0, (state.endedAt || now) - state.startedAt - state.totalPausedMs - activePauseMs);
+}
+
+function gameSnapshot() {
+  const now = Date.now();
+  const activePauseMs = state.pauseStartedAt ? now - state.pauseStartedAt : 0;
+  return {
+    mode: state.mode,
+    puzzleNumber: state.puzzleNumber,
+    current: state.current,
+    target: state.target,
+    path: state.path,
+    moveTypes: state.moveTypes,
+    hintsUsed: state.hintsUsed,
+    startedAt: state.startedAt,
+    totalPausedMs: state.totalPausedMs + activePauseMs,
+    endedAt: state.endedAt
+  };
+}
+
+function isValidSnapshot(snapshot) {
+  return Boolean(snapshot?.current && snapshot?.target && Array.isArray(snapshot.path));
+}
+
+function dailyStateKey(puzzleNumber = todayPuzzleNumber()) {
+  return `${DAILY_STATE_KEY_PREFIX}${puzzleNumber}`;
+}
+
+function saveGameState() {
+  if (!state.current || !state.target) return;
+  const snapshot = gameSnapshot();
+  try {
+    sessionStorage.setItem(SESSION_STATE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Ignore private browsing storage failures.
+  }
+  if (snapshot.mode !== "daily") return;
+  try {
+    localStorage.setItem(dailyStateKey(snapshot.puzzleNumber), JSON.stringify(snapshot));
+  } catch {
+    // Ignore private browsing storage failures.
+  }
+}
+
+function loadSavedGameState() {
+  try {
+    const session = JSON.parse(sessionStorage.getItem(SESSION_STATE_KEY) || "null");
+    if (isValidSnapshot(session) && (session.mode !== "daily" || session.puzzleNumber === todayPuzzleNumber())) {
+      return session;
+    }
+  } catch {
+    // Ignore private browsing storage failures.
+  }
+
+  try {
+    const daily = JSON.parse(localStorage.getItem(dailyStateKey()) || "null");
+    if (isValidSnapshot(daily) && daily.mode === "daily" && daily.puzzleNumber === todayPuzzleNumber()) {
+      return daily;
+    }
+  } catch {
+    // Ignore private browsing storage failures.
+  }
+  return null;
+}
+
+function applySnapshot(snapshot) {
+  state.mode = snapshot.mode || "freeplay";
+  state.puzzleNumber = Number.isInteger(snapshot.puzzleNumber) ? snapshot.puzzleNumber : todayPuzzleNumber();
+  state.current = snapshot.current;
+  state.target = snapshot.target;
+  state.path = snapshot.path?.length ? [...snapshot.path] : [snapshot.current];
+  state.moveTypes = Array.isArray(snapshot.moveTypes) ? [...snapshot.moveTypes] : [];
+  state.hintsUsed = Number.isInteger(snapshot.hintsUsed) ? snapshot.hintsUsed : 0;
+  state.startedAt = snapshot.startedAt || Date.now();
+  state.totalPausedMs = Number.isInteger(snapshot.totalPausedMs) ? snapshot.totalPausedMs : 0;
+  state.pauseStartedAt = null;
+  state.endedAt = snapshot.endedAt || null;
+  state.undoSnapshot = null;
+  state.celebratedWinKey = null;
+}
+
+function updateHistory(replace = false) {
+  const method = replace ? "replaceState" : "pushState";
+  history[method](gameSnapshot(), "", location.pathname);
+}
+
 function pathMoveText(path) {
   const moves = Math.max(0, path.length - 1);
   return `${moves} ${moves === 1 ? "move" : "moves"}`;
@@ -354,11 +530,7 @@ async function openWinDetails() {
   loading.textContent = "Calculating shortest path...";
   els.detailsContent.append(loading);
 
-  if (typeof els.detailsDialog.showModal === "function") {
-    els.detailsDialog.showModal();
-  } else {
-    els.detailsDialog.setAttribute("open", "");
-  }
+  openDialog(els.detailsDialog);
 
   const shortest = await shortestPath(playerPath[0], state.target);
   els.detailsContent.replaceChildren(
@@ -367,19 +539,91 @@ async function openWinDetails() {
   );
 }
 
+function formatDuration(ms) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  const parts = [];
+  if (minutes) parts.push(`${minutes} ${minutes === 1 ? "minute" : "minutes"}`);
+  parts.push(`${seconds} ${seconds === 1 ? "second" : "seconds"}`);
+  return parts.join(", ");
+}
+
+function resultBlocks() {
+  return state.moveTypes.map((type) => {
+    if (type === "hint") return "🟪";
+    if (type === "productive") return "🟩";
+    return "⬜️";
+  }).join("");
+}
+
+function dailyResultText() {
+  const elapsed = formatDuration(elapsedGameMs());
+  const moves = Math.max(0, state.path.length - 1);
+  return [
+    `WordRace #${state.puzzleNumber}`,
+    `"${state.path[0]}" -> "${state.target}"`,
+    "",
+    `Solved in ${elapsed} using ${moves} ${moves === 1 ? "move" : "moves"} and ${state.hintsUsed} ${state.hintsUsed === 1 ? "hint" : "hints"}!`,
+    resultBlocks()
+  ].join("\n");
+}
+
+async function copyDailyResults(button) {
+  const text = dailyResultText();
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
+    window.setTimeout(() => {
+      button.textContent = "Copy results";
+    }, 1400);
+  } catch {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.left = "-9999px";
+    document.body.append(textarea);
+    textarea.select();
+    const copied = document.execCommand("copy");
+    textarea.remove();
+    button.textContent = copied ? "Copied" : "Copy failed";
+    window.setTimeout(() => {
+      button.textContent = "Copy results";
+    }, 1400);
+  }
+}
+
 async function updateRevealWord() {
   if (!state.revealPath) return;
   const path = await shortestPath(state.current, state.target);
   setRevealPath(Boolean(path?.[1]), path?.[1] || null);
 }
 
+async function classifyMove(nextWord) {
+  if (state.hints.has(nextWord)) return "hint";
+  const [currentPath, nextPath] = await Promise.all([
+    shortestPath(state.current, state.target),
+    shortestPath(nextWord, state.target)
+  ]);
+  const currentDistance = currentPath ? currentPath.length - 1 : Infinity;
+  const nextDistance = nextPath ? nextPath.length - 1 : Infinity;
+  return nextDistance < currentDistance ? "productive" : "miss";
+}
+
 function render(entry) {
   if (els.title) els.title.textContent = entry.word;
+  els.targetPrompt.textContent = state.mode === "daily" ? "Find today's word:" : "Find the word:";
   els.target.textContent = state.target;
+  els.newGame.textContent = state.mode === "daily" ? "Freeplay" : "New freeplay";
   els.moves.textContent = String(Math.max(0, state.path.length - 1));
   renderPath();
 
   const isWin = entry.word === state.target;
+  if (isWin && !state.endedAt) {
+    state.endedAt = Date.now();
+    saveGameState();
+  }
   els.playArea.classList.toggle("win", isWin);
   els.neighbors.classList.toggle("win-layout", isWin);
   els.hint.disabled = isWin;
@@ -392,6 +636,13 @@ function render(entry) {
     const moves = Math.max(0, state.path.length - 1);
     const panel = document.createElement("div");
     panel.className = "win-panel";
+
+    if (state.mode === "daily") {
+      const puzzle = document.createElement("p");
+      puzzle.className = "win-puzzle";
+      puzzle.textContent = `WordRace #${state.puzzleNumber}`;
+      panel.append(puzzle);
+    }
 
     const title = document.createElement("h2");
     title.textContent = "You found it!";
@@ -410,13 +661,24 @@ function render(entry) {
     detailsButton.textContent = "Details";
     detailsButton.addEventListener("click", openWinDetails);
 
+    if (state.mode === "daily") {
+      const copyButton = document.createElement("button");
+      copyButton.type = "button";
+      copyButton.className = "win-copy";
+      copyButton.textContent = "Copy results";
+      copyButton.addEventListener("click", () => copyDailyResults(copyButton));
+      panel.append(title, word, summary, detailsButton, copyButton);
+    } else {
+      panel.append(title, word, summary, detailsButton);
+    }
+
     const button = document.createElement("button");
     button.type = "button";
     button.className = "win-new-game";
-    button.textContent = "New game →";
+    button.textContent = state.mode === "daily" ? "Freeplay →" : "New freeplay →";
     button.addEventListener("click", newGame);
 
-    panel.append(title, word, summary, detailsButton, button);
+    panel.append(button);
     els.neighbors.append(panel);
 
     const winKey = `${state.current}:${state.target}:${state.path.length}`;
@@ -428,7 +690,6 @@ function render(entry) {
   }
 
   for (const neighbor of state.visibleNeighbors) {
-    const score = neighbor.displayScore ?? neighbor.score;
     const link = document.createElement("a");
     const classes = ["neighbor"];
     if (state.revealWord === neighbor.word) {
@@ -437,17 +698,20 @@ function render(entry) {
       classes.push("hint");
     }
     link.className = classes.join(" ");
-    link.href = `?word=${encodeURIComponent(neighbor.word)}&target=${encodeURIComponent(state.target)}`;
-    link.innerHTML = `<span>${neighbor.word}</span><span class="score">${score.toFixed(3)}</span>`;
-    link.addEventListener("click", (event) => {
+    link.href = location.pathname;
+    const word = document.createElement("span");
+    word.textContent = neighbor.word;
+    link.append(word);
+    link.addEventListener("click", async (event) => {
       event.preventDefault();
-      navigate(neighbor.word, true);
+      const moveType = await classifyMove(neighbor.word);
+      navigate(neighbor.word, true, moveType);
     });
     els.neighbors.append(link);
   }
 }
 
-async function navigate(word, push = false) {
+async function navigate(word, push = false, moveType = null) {
   if (push) resetAssist({ preserveReveal: state.revealPath });
   let entry;
   try {
@@ -461,6 +725,7 @@ async function navigate(word, push = false) {
   if (push) {
     state.undoSnapshot = null;
     state.path = [...state.path, word];
+    state.moveTypes = [...state.moveTypes, moveType || "miss"];
   }
 
   await updateRevealWord();
@@ -470,7 +735,10 @@ async function navigate(word, push = false) {
   refreshVisibleNeighbors(entry).catch(() => {});
 
   if (push) {
-    history.pushState({ word, target: state.target, path: state.path }, "", `?word=${encodeURIComponent(word)}&target=${encodeURIComponent(state.target)}`);
+    saveGameState();
+    updateHistory(false);
+  } else {
+    saveGameState();
   }
   return true;
 }
@@ -481,13 +749,16 @@ async function navigateToPathIndex(index) {
   const word = nextPath[nextPath.length - 1];
   state.undoSnapshot = {
     word: state.current,
-    path: [...state.path]
+    path: [...state.path],
+    moveTypes: [...state.moveTypes]
   };
   resetAssist({ preserveReveal: state.revealPath });
   state.path = nextPath;
+  state.moveTypes = state.moveTypes.slice(0, index);
   const loaded = await navigate(word, false);
   if (loaded) {
-    history.pushState({ word, target: state.target, path: state.path }, "", `?word=${encodeURIComponent(word)}&target=${encodeURIComponent(state.target)}`);
+    saveGameState();
+    updateHistory(false);
   }
 }
 
@@ -497,9 +768,11 @@ async function undoMove() {
     state.undoSnapshot = null;
     resetAssist({ preserveReveal: state.revealPath });
     state.path = [...snapshot.path];
+    state.moveTypes = [...snapshot.moveTypes];
     const loaded = await navigate(snapshot.word, false);
     if (loaded) {
-      history.pushState({ word: snapshot.word, target: state.target, path: state.path }, "", `?word=${encodeURIComponent(snapshot.word)}&target=${encodeURIComponent(state.target)}`);
+      saveGameState();
+      updateHistory(false);
     }
     return;
   }
@@ -509,52 +782,86 @@ async function undoMove() {
   const nextPath = state.path.slice(0, -1);
   const word = nextPath[nextPath.length - 1];
   state.path = nextPath;
+  state.moveTypes = state.moveTypes.slice(0, -1);
   const loaded = await navigate(word, false);
   if (loaded) {
-    history.pushState({ word, target: state.target, path: state.path }, "", `?word=${encodeURIComponent(word)}&target=${encodeURIComponent(state.target)}`);
+    saveGameState();
+    updateHistory(false);
   }
 }
 
-async function newGame() {
+async function startGame({ start, target, mode = "freeplay", puzzleNumber = todayPuzzleNumber(), path = [start], moveTypes = [], hintsUsed = 0, startedAt = Date.now(), totalPausedMs = 0, endedAt = null }, replaceHistory = true) {
   resetAssist();
   state.undoSnapshot = null;
   state.celebratedWinKey = null;
+  state.mode = mode;
+  state.puzzleNumber = puzzleNumber;
+  state.current = path[path.length - 1] || start;
+  state.target = target;
+  state.path = [...path];
+  state.moveTypes = [...moveTypes];
+  state.hintsUsed = hintsUsed;
+  state.startedAt = startedAt;
+  state.totalPausedMs = totalPausedMs;
+  state.pauseStartedAt = null;
+  state.endedAt = endedAt;
   if (els.title) els.title.textContent = "Loading...";
   els.neighbors.innerHTML = '<p class="message">Choosing a start and target...</p>';
 
-  const game = await randomGame();
-  const start = game?.start || await randomWord();
-  const target = game?.target || await chooseTarget(start);
-  state.current = start;
-  state.target = target;
-  state.path = [start];
-
-  const entry = await loadEntry(start);
+  const entry = await loadEntry(state.current);
   state.visibleNeighbors = graphNeighbors(entry);
   render(entry);
   for (const neighbor of state.visibleNeighbors) preload(neighbor.word);
   refreshVisibleNeighbors(entry).catch(() => {});
+  if (els.howToDialog.open) pauseGameClock();
 
-  history.replaceState({ word: start, target, path: state.path }, "", `?word=${encodeURIComponent(start)}&target=${encodeURIComponent(target)}`);
+  saveGameState();
+  updateHistory(replaceHistory);
+}
+
+async function startDailyPuzzle() {
+  const game = await dailyGame();
+  await startGame({
+    start: game.start,
+    target: game.target,
+    mode: "daily",
+    puzzleNumber: game.puzzleNumber
+  });
+}
+
+async function newGame() {
+  const game = await randomGame();
+  const start = game?.start || await randomWord();
+  const target = game?.target || await chooseTarget(start);
+  await startGame({ start, target, mode: "freeplay" });
 }
 
 window.addEventListener("popstate", async (event) => {
   if (!event.state) return;
   resetAssist({ preserveReveal: state.revealPath });
-  state.undoSnapshot = null;
-  state.current = event.state.word;
-  state.target = event.state.target;
-  state.path = event.state.path || [event.state.word];
-  const entry = await loadEntry(event.state.word);
+  applySnapshot(event.state);
+  const entry = await loadEntry(state.current);
   await updateRevealWord();
   state.visibleNeighbors = graphNeighbors(entry);
   render(entry);
   refreshVisibleNeighbors(entry).catch(() => {});
+  saveGameState();
 });
 
-els.detailsClose.addEventListener("click", () => els.detailsDialog.close());
+window.addEventListener("beforeunload", saveGameState);
+
+els.detailsClose.addEventListener("click", () => closeDialog(els.detailsDialog));
 els.detailsDialog.addEventListener("click", (event) => {
-  if (event.target === els.detailsDialog) els.detailsDialog.close();
+  if (event.target === els.detailsDialog) closeDialog(els.detailsDialog);
+});
+els.howTo.addEventListener("click", () => openHowTo({ markSeen: true }));
+els.howToClose.addEventListener("click", closeHowTo);
+els.howToDialog.addEventListener("click", (event) => {
+  if (event.target === els.howToDialog) closeHowTo();
+});
+els.howToDialog.addEventListener("close", () => {
+  markHowToSeen();
+  resumeGameClock();
 });
 
 els.undo.addEventListener("click", undoMove);
@@ -567,6 +874,8 @@ els.hint.addEventListener("click", async () => {
   try {
     if (state.visibleNeighbors.some((neighbor) => neighbor.word === state.target)) {
       state.hints = new Set([state.target]);
+      state.hintsUsed += 1;
+      saveGameState();
       const entry = await loadEntry(state.current);
       render(entry);
       return;
@@ -590,6 +899,10 @@ els.hint.addEventListener("click", async () => {
       .slice(0, 3);
 
     state.hints = new Set(best.map((item) => item.word));
+    if (best.length) {
+      state.hintsUsed += 1;
+      saveGameState();
+    }
     const entry = await loadEntry(state.current);
     render(entry);
   } catch {
@@ -630,19 +943,16 @@ els.newGame.addEventListener("click", newGame);
 const params = new URLSearchParams(location.search);
 const initialWord = params.get("word");
 const initialTarget = params.get("target");
+const savedGame = loadSavedGameState();
 
 if (initialWord && initialTarget) {
-  state.current = initialWord;
-  state.target = initialTarget;
-  state.path = [initialWord];
-  loadEntry(initialTarget)
-    .then(() => navigate(initialWord, false))
-    .then((loaded) => {
-      if (loaded) {
-        history.replaceState({ word: initialWord, target: initialTarget, path: state.path }, "", location.href);
-      }
-    })
-    .catch(newGame);
+  startGame({ start: initialWord, target: initialTarget, mode: "freeplay" }).catch(startDailyPuzzle);
+} else if (savedGame) {
+  startGame(savedGame).catch(startDailyPuzzle);
 } else {
-  newGame();
+  startDailyPuzzle();
+}
+
+if (!hasSeenHowTo()) {
+  requestAnimationFrame(() => openHowTo());
 }

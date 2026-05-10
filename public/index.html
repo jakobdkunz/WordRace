@@ -4,20 +4,21 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Semantic Dictionary Game</title>
-    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./styles.css?v=20260509">
   </head>
   <body>
     <main class="shell">
       <header class="topbar">
         <div class="wordmark">WordRace</div>
         <div class="top-actions">
+          <button id="howToButton" class="outline-button help-button" type="button" aria-label="How to play">?</button>
           <button id="newGameButton" type="button">New game</button>
         </div>
       </header>
 
       <section class="status">
         <div class="target-status">
-          <span class="target-prompt">Find the word:</span>
+          <span id="targetPrompt" class="target-prompt">Find the word:</span>
           <strong id="targetWord">...</strong>
         </div>
       </section>
@@ -53,7 +54,32 @@
       </div>
     </dialog>
 
+    <dialog id="howToDialog" class="details-dialog howto-dialog" aria-labelledby="howToTitle">
+      <div class="details-modal">
+        <div class="details-head">
+          <h2 id="howToTitle">How to Play</h2>
+        </div>
+        <div class="details-content howto-content">
+          <p>Starting with a random word, find a path through semantically similar words to find the target word. For example, to get from "Developer" to "Variety", you might take a path like this:</p>
+          <div class="howto-path" aria-label="developer to builder to design to unique to variety">
+            <span class="details-word">developer</span>
+            <span class="details-divider">→</span>
+            <span class="details-word">builder</span>
+            <span class="details-divider">→</span>
+            <span class="details-word">design</span>
+            <span class="details-divider">→</span>
+            <span class="details-word">unique</span>
+            <span class="details-divider">→</span>
+            <span class="details-word">variety</span>
+          </div>
+        </div>
+        <div class="details-foot">
+          <button id="howToCloseButton" class="details-close" type="button">Play</button>
+        </div>
+      </div>
+    </dialog>
+
     <script src="./vendor/confetti.browser.js"></script>
-    <script type="module" src="./app.js"></script>
+    <script type="module" src="./app.js?v=20260509"></script>
   </body>
 </html>
