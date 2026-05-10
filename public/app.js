@@ -37,7 +37,11 @@ const state = {
 
 const els = {
   title: document.querySelector("#wordTitle"),
-  wordmark: document.querySelector(".wordmark"),
+  modeMenuButton: document.querySelector("#modeMenuButton"),
+  modeMenuLabel: document.querySelector("#modeMenuLabel"),
+  modeMenu: document.querySelector("#modeMenu"),
+  dailyMode: document.querySelector("#dailyModeButton"),
+  freeplayMode: document.querySelector("#freeplayModeButton"),
   targetPrompt: document.querySelector("#targetPrompt"),
   target: document.querySelector("#targetWord"),
   moves: document.querySelector("#moveCount"),
@@ -483,7 +487,19 @@ function pathForMode(mode) {
 }
 
 function updateDocumentTitle() {
-  document.title = state.mode === "freeplay" ? "WordRace — Freeplay" : "WordRace — Semantic Scavenger Hunt!";
+  document.title = state.mode === "freeplay" ? "wordrace — freeplay" : "wordrace — semantic scavenger hunt!";
+}
+
+function setModeMenuOpen(isOpen) {
+  els.modeMenu.hidden = !isOpen;
+  els.modeMenuButton.setAttribute("aria-expanded", String(isOpen));
+}
+
+function updateModeMenu() {
+  els.modeMenuLabel.textContent = state.mode;
+  els.modeMenuLabel.className = `wordmark-mode ${state.mode}`;
+  els.dailyMode.classList.toggle("active", state.mode === "daily");
+  els.freeplayMode.classList.toggle("active", state.mode === "freeplay");
 }
 
 function saveGameState() {
@@ -588,7 +604,7 @@ function createDetailsSection(title, path) {
 
   const count = document.createElement("p");
   count.className = "details-count";
-  count.textContent = path ? pathMoveText(path) : "No path found";
+  count.textContent = path ? pathMoveText(path) : "no path found";
 
   section.append(heading, count);
   if (path) section.append(createWordPath(path));
@@ -601,7 +617,7 @@ async function openWinDetails() {
 
   const loading = document.createElement("p");
   loading.className = "message";
-  loading.textContent = "Calculating shortest path...";
+  loading.textContent = "calculating shortest path...";
   els.detailsContent.append(loading);
 
   openDialog(els.detailsDialog);
@@ -611,8 +627,8 @@ async function openWinDetails() {
     ? playerPath
     : playableShortest;
   els.detailsContent.replaceChildren(
-    createDetailsSection("Your path", playerPath),
-    createDetailsSection("Shortest path", shortest)
+    createDetailsSection("your path", playerPath),
+    createDetailsSection("shortest path", shortest)
   );
 }
 
@@ -638,10 +654,10 @@ function dailyResultText() {
   const elapsed = formatDuration(elapsedGameMs());
   const moves = Math.max(0, state.path.length - 1);
   return [
-    `WordRace #${state.puzzleNumber}`,
+    `wordrace #${state.puzzleNumber}`,
     `"${state.path[0]}" -> "${state.target}"`,
     "",
-    `Solved in ${elapsed} using ${moves} ${moves === 1 ? "move" : "moves"} and ${state.hintsUsed} ${state.hintsUsed === 1 ? "hint" : "hints"}!`,
+    `solved in ${elapsed} using ${moves} ${moves === 1 ? "move" : "moves"} and ${state.hintsUsed} ${state.hintsUsed === 1 ? "hint" : "hints"}!`,
     resultBlocks()
   ].join("\n");
 }
@@ -682,11 +698,11 @@ function setButtonLabel(button, label, iconName = null, iconSide = "right") {
 }
 
 function setShareButtonDefault(button) {
-  setButtonLabel(button, "Share score", "copy");
+  setButtonLabel(button, "share score", "copy");
 }
 
 function setShareButtonCopied(button) {
-  setButtonLabel(button, "Copied", "check");
+  setButtonLabel(button, "copied", "check");
 }
 
 async function copyDailyResults(button) {
@@ -710,7 +726,7 @@ async function copyDailyResults(button) {
     if (copied) {
       setShareButtonCopied(button);
     } else {
-      setButtonLabel(button, "Copy failed");
+      setButtonLabel(button, "copy failed");
     }
     window.setTimeout(() => {
       setShareButtonDefault(button);
@@ -738,9 +754,9 @@ async function classifyMove(nextWord) {
 
 function render(entry) {
   if (els.title) els.title.textContent = entry.word;
-  els.targetPrompt.textContent = state.mode === "daily" ? "Find today's word:" : "Find the word:";
+  els.targetPrompt.textContent = state.mode === "daily" ? "find today's word:" : "find the word:";
   els.target.textContent = state.target;
-  els.newGame.textContent = state.mode === "daily" ? "Freeplay" : "New freeplay";
+  els.newGame.textContent = state.mode === "freeplay" ? "new game" : "freeplay →";
   els.moves.textContent = String(Math.max(0, state.path.length - 1));
   renderPath();
 
@@ -769,12 +785,12 @@ function render(entry) {
     if (state.mode === "daily") {
       const puzzle = document.createElement("p");
       puzzle.className = "win-puzzle";
-      puzzle.textContent = `WordRace #${state.puzzleNumber}`;
+      puzzle.textContent = `wordrace #${state.puzzleNumber}`;
       panel.append(puzzle);
     }
 
     const title = document.createElement("h2");
-    title.textContent = "You found it!";
+    title.textContent = "you found it!";
 
     const word = document.createElement("strong");
     word.className = "win-word";
@@ -782,12 +798,12 @@ function render(entry) {
 
     const summary = document.createElement("p");
     summary.className = "win-summary";
-    summary.textContent = `Solved in ${moves} ${moves === 1 ? "move" : "moves"}.`;
+    summary.textContent = `solved in ${moves} ${moves === 1 ? "move" : "moves"}.`;
 
     const detailsButton = document.createElement("button");
     detailsButton.type = "button";
     detailsButton.className = "win-details";
-    setButtonLabel(detailsButton, "Details", "info");
+    setButtonLabel(detailsButton, "details", "info");
     detailsButton.addEventListener("click", openWinDetails);
 
     if (state.mode === "daily") {
@@ -804,13 +820,9 @@ function render(entry) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "win-new-game";
-    button.textContent = state.mode === "daily" ? "Freeplay →" : "New freeplay →";
+    button.textContent = state.mode === "freeplay" ? "new game" : "freeplay →";
     button.addEventListener("click", () => {
-      if (state.mode === "daily") {
-        goToFreeplay(false);
-      } else {
-        newFreeplayGame(true);
-      }
+      newFreeplayGame(state.mode === "freeplay");
     });
 
     panel.append(button);
@@ -934,6 +946,7 @@ async function startGame({ start, target, mode = "freeplay", puzzleNumber = toda
   state.current = path[path.length - 1] || start;
   state.target = target;
   updateDocumentTitle();
+  updateModeMenu();
   state.path = [...path];
   state.moveTypes = [...moveTypes];
   state.hintedPages = new Set(hintedPages);
@@ -942,8 +955,8 @@ async function startGame({ start, target, mode = "freeplay", puzzleNumber = toda
   state.totalPausedMs = totalPausedMs;
   state.pauseStartedAt = null;
   state.endedAt = endedAt;
-  if (els.title) els.title.textContent = "Loading...";
-  els.neighbors.innerHTML = '<p class="message">Choosing a start and target...</p>';
+  if (els.title) els.title.textContent = "loading...";
+  els.neighbors.innerHTML = '<p class="message">choosing a start and target...</p>';
 
   const entry = await loadEntry(state.current);
   state.visibleNeighbors = graphNeighbors(entry);
@@ -1100,22 +1113,35 @@ els.revealPath.addEventListener("click", async () => {
   }
 });
 
-els.wordmark.addEventListener("click", (event) => {
+els.modeMenuButton.addEventListener("click", () => {
+  setModeMenuOpen(els.modeMenu.hidden);
+});
+els.dailyMode.addEventListener("click", (event) => {
   event.preventDefault();
+  setModeMenuOpen(false);
   goToDaily(appRoute() === "daily").catch(() => {});
 });
+els.freeplayMode.addEventListener("click", (event) => {
+  event.preventDefault();
+  setModeMenuOpen(false);
+  newFreeplayGame(appRoute() === "freeplay").catch(() => {});
+});
+document.addEventListener("click", (event) => {
+  if (els.modeMenu.hidden || event.target.closest(".wordmark-menu")) return;
+  setModeMenuOpen(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  setModeMenuOpen(false);
+});
 els.newGame.addEventListener("click", () => {
-  if (state.mode === "daily") {
-    goToFreeplay(false).catch(() => {});
-  } else {
-    newFreeplayGame(true).catch(() => {});
-  }
+  newFreeplayGame(state.mode === "freeplay").catch(() => {});
 });
 
 async function loadCurrentRoute(replaceHistory = true) {
   const params = new URLSearchParams(location.search);
-  const initialWord = params.get("word");
-  const initialTarget = params.get("target");
+  const initialWord = params.get("start");
+  const initialTarget = params.get("goal");
 
   if (initialWord && initialTarget) {
     await startGame({ start: initialWord, target: initialTarget, mode: "freeplay" }, replaceHistory);

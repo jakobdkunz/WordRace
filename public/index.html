@@ -3,32 +3,41 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>WordRace — Semantic Scavenger Hunt!</title>
-    <link rel="stylesheet" href="./styles.css?v=20260509">
+    <title>wordrace — semantic scavenger hunt!</title>
+    <link rel="stylesheet" href="./styles.css?v=20260510">
   </head>
   <body>
     <main class="shell">
       <header class="topbar">
-        <a class="wordmark" href="/">WordRace</a>
+        <div class="wordmark-menu">
+          <button id="modeMenuButton" class="wordmark" type="button" aria-haspopup="true" aria-expanded="false">
+            <span>wordrace</span>
+            <span id="modeMenuLabel" class="wordmark-mode daily">daily</span>
+          </button>
+          <div id="modeMenu" class="mode-menu" hidden>
+            <a id="dailyModeButton" href="/">daily</a>
+            <a id="freeplayModeButton" href="/freeplay">freeplay</a>
+          </div>
+        </div>
         <div class="top-actions">
-          <button id="howToButton" class="outline-button help-button" type="button" aria-label="How to play">?</button>
-          <button id="newGameButton" type="button">New game</button>
+          <button id="howToButton" class="outline-button help-button" type="button" aria-label="how to play">?</button>
+          <button id="newGameButton" type="button">new game</button>
         </div>
       </header>
 
       <section class="status">
         <div class="target-status">
-          <span id="targetPrompt" class="target-prompt">Find the word:</span>
+          <span id="targetPrompt" class="target-prompt">find the word:</span>
           <strong id="targetWord">...</strong>
         </div>
       </section>
 
       <div class="word-nav">
-        <nav id="path" class="path" aria-label="Current path"></nav>
-        <button id="currentPathWord" class="path-word current" type="button" disabled>Loading...</button>
+        <nav id="path" class="path" aria-label="current path"></nav>
+        <button id="currentPathWord" class="path-word current" type="button" disabled>loading...</button>
         <div class="word-nav-actions">
           <strong id="moveCount" class="move-count">0</strong>
-          <button id="undoButton" class="undo-button" type="button">Undo</button>
+          <button id="undoButton" class="undo-button" type="button">undo</button>
         </div>
       </div>
 
@@ -36,8 +45,8 @@
         <div id="assistOutput" class="assist-output" aria-live="polite"></div>
         <div id="neighbors" class="neighbor-grid"></div>
         <div class="assist-controls">
-          <button id="hintButton" type="button">Hint</button>
-          <button id="revealPathButton" type="button" aria-pressed="false">Reveal Path</button>
+          <button id="hintButton" type="button">hint</button>
+          <button id="revealPathButton" type="button" aria-pressed="false">reveal path</button>
         </div>
       </section>
     </main>
@@ -45,11 +54,11 @@
     <dialog id="detailsDialog" class="details-dialog" aria-labelledby="detailsTitle">
       <div class="details-modal">
         <div class="details-head">
-          <h2 id="detailsTitle">Game details</h2>
+          <h2 id="detailsTitle">game details</h2>
         </div>
         <div id="detailsContent" class="details-content"></div>
         <div class="details-foot">
-          <button id="detailsCloseButton" class="details-close" type="button">Close</button>
+          <button id="detailsCloseButton" class="details-close" type="button">close</button>
         </div>
       </div>
     </dialog>
@@ -57,10 +66,10 @@
     <dialog id="howToDialog" class="details-dialog howto-dialog" aria-labelledby="howToTitle">
       <div class="details-modal">
         <div class="details-head">
-          <h2 id="howToTitle">How to Play</h2>
+          <h2 id="howToTitle">how to play</h2>
         </div>
         <div class="details-content howto-content">
-          <p>Starting with a random word, find a path through semantically similar words to find the target word. For example, to get from "Wireless" to "Album", you might take a path like this:</p>
+          <p>starting with a random word, find a path through semantically similar words to find the target word. for example, to get from "wireless" to "album", you might take a path like this:</p>
           <div class="howto-path" aria-label="wireless to digital to music to album">
             <span class="details-word">wireless</span>
             <span class="details-divider">→</span>
@@ -72,12 +81,12 @@
           </div>
         </div>
         <div class="details-foot">
-          <button id="howToCloseButton" class="details-close" type="button">Play</button>
+          <button id="howToCloseButton" class="details-close" type="button">play</button>
         </div>
       </div>
     </dialog>
 
     <script src="./vendor/confetti.browser.js"></script>
-    <script type="module" src="./app.js?v=20260509"></script>
+    <script type="module" src="./app.js?v=20260510"></script>
   </body>
 </html>
