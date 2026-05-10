@@ -4,9 +4,10 @@ const preloading = new Set();
 const DISPLAY_NEIGHBOR_COUNT = 12;
 const MIN_PROGRESSIVE_OPTIONS = 3;
 const HOW_TO_SEEN_KEY = "wordrace-how-to-seen";
-const SESSION_STATE_KEY = "wordrace-session-state-v1";
+const FREEPLAY_STATE_KEY = "wordrace-freeplay-state-v1";
 const DAILY_STATE_KEY_PREFIX = "wordrace-daily-state-v1:";
-const DAILY_EPOCH_UTC = Date.UTC(2026, 4, 9);
+const DAILY_PATH = "/";
+const FREEPLAY_PATH = "/freeplay";
 const DAY_MS = 24 * 60 * 60 * 1000;
 let graphPromise = null;
 let assistRunId = 0;
@@ -19,6 +20,7 @@ const state = {
   path: [],
   moveTypes: [],
   hints: new Set(),
+  hintedPages: new Set(),
   hintsUsed: 0,
   revealPath: false,
   revealWord: null,
@@ -33,6 +35,7 @@ const state = {
 
 const els = {
   title: document.querySelector("#wordTitle"),
+  wordmark: document.querySelector(".wordmark"),
   targetPrompt: document.querySelector("#targetPrompt"),
   target: document.querySelector("#targetWord"),
   moves: document.querySelector("#moveCount"),
@@ -54,7 +57,7 @@ const els = {
 };
 
 function entryUrl(word) {
-  return `./data/entries/${word.slice(0, 2)}/${word}.json`;
+  return `/data/entries/${word.slice(0, 2)}/${word}.json`;
 }
 
 async function loadJson(url) {
@@ -79,7 +82,7 @@ function graphNeighbors(entry) {
 }
 
 async function loadGraph() {
-  if (!graphPromise) graphPromise = loadJson("./data/graph.json");
+  if (!graphPromise) graphPromise = loadJson("/data/graph.json");
   return graphPromise;
 }
 
@@ -123,29 +126,30 @@ async function shortestPath(start, target) {
 }
 
 async function randomWord() {
-  const manifest = await loadJson("./data/manifest.json");
+  const manifest = await loadJson("/data/manifest.json");
   const shard = String(Math.floor(Math.random() * manifest.randomShardCount)).padStart(2, "0");
-  const words = await loadJson(`./data/random/${shard}.json`);
+  const words = await loadJson(`/data/random/${shard}.json`);
   return words[Math.floor(Math.random() * words.length)];
 }
 
 async function randomGame() {
-  const manifest = await loadJson("./data/manifest.json");
+  const manifest = await loadJson("/data/manifest.json");
   if (!manifest.gameShardCount) return null;
   const shard = String(Math.floor(Math.random() * manifest.gameShardCount)).padStart(2, "0");
-  const games = await loadJson(`./data/games/${shard}.json`);
+  const games = await loadJson(`/data/games/${shard}.json`);
   if (!games.length) return null;
   return games[Math.floor(Math.random() * games.length)];
 }
 
 function todayPuzzleNumber() {
   const now = new Date();
-  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return Math.max(0, Math.floor((todayUtc - DAILY_EPOCH_UTC) / DAY_MS));
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const epoch = new Date(2026, 4, 9);
+  return Math.max(0, Math.floor((today - epoch) / DAY_MS));
 }
 
 async function dailyGame(puzzleNumber = todayPuzzleNumber()) {
-  const puzzles = await loadJson("./data/daily.json");
+  const puzzles = await loadJson("/data/daily.json");
   return {
     ...puzzles[puzzleNumber % puzzles.length],
     puzzleNumber
@@ -406,6 +410,7 @@ function gameSnapshot() {
     target: state.target,
     path: state.path,
     moveTypes: state.moveTypes,
+    hintedPages: [...state.hintedPages],
     hintsUsed: state.hintsUsed,
     startedAt: state.startedAt,
     totalPausedMs: state.totalPausedMs + activePauseMs,
@@ -421,36 +426,52 @@ function dailyStateKey(puzzleNumber = todayPuzzleNumber()) {
   return `${DAILY_STATE_KEY_PREFIX}${puzzleNumber}`;
 }
 
+function appRoute() {
+  return location.pathname.replace(/\/$/, "") === FREEPLAY_PATH ? "freeplay" : "daily";
+}
+
+function pathForMode(mode) {
+  return mode === "freeplay" ? FREEPLAY_PATH : DAILY_PATH;
+}
+
 function saveGameState() {
   if (!state.current || !state.target) return;
   const snapshot = gameSnapshot();
-  try {
-    sessionStorage.setItem(SESSION_STATE_KEY, JSON.stringify(snapshot));
-  } catch {
-    // Ignore private browsing storage failures.
+  if (snapshot.mode === "freeplay") {
+    try {
+      sessionStorage.setItem(FREEPLAY_STATE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // Ignore private browsing storage failures.
+    }
+    return;
   }
-  if (snapshot.mode !== "daily") return;
-  try {
-    localStorage.setItem(dailyStateKey(snapshot.puzzleNumber), JSON.stringify(snapshot));
-  } catch {
-    // Ignore private browsing storage failures.
+
+  if (snapshot.mode === "daily") {
+    try {
+      localStorage.setItem(dailyStateKey(snapshot.puzzleNumber), JSON.stringify(snapshot));
+    } catch {
+      // Ignore private browsing storage failures.
+    }
   }
 }
 
-function loadSavedGameState() {
-  try {
-    const session = JSON.parse(sessionStorage.getItem(SESSION_STATE_KEY) || "null");
-    if (isValidSnapshot(session) && (session.mode !== "daily" || session.puzzleNumber === todayPuzzleNumber())) {
-      return session;
-    }
-  } catch {
-    // Ignore private browsing storage failures.
-  }
-
+function loadSavedDailyGameState() {
   try {
     const daily = JSON.parse(localStorage.getItem(dailyStateKey()) || "null");
     if (isValidSnapshot(daily) && daily.mode === "daily" && daily.puzzleNumber === todayPuzzleNumber()) {
       return daily;
+    }
+  } catch {
+    // Ignore private browsing storage failures.
+  }
+  return null;
+}
+
+function loadSavedFreeplayGameState() {
+  try {
+    const freeplay = JSON.parse(sessionStorage.getItem(FREEPLAY_STATE_KEY) || "null");
+    if (isValidSnapshot(freeplay) && freeplay.mode === "freeplay") {
+      return freeplay;
     }
   } catch {
     // Ignore private browsing storage failures.
@@ -465,7 +486,8 @@ function applySnapshot(snapshot) {
   state.target = snapshot.target;
   state.path = snapshot.path?.length ? [...snapshot.path] : [snapshot.current];
   state.moveTypes = Array.isArray(snapshot.moveTypes) ? [...snapshot.moveTypes] : [];
-  state.hintsUsed = Number.isInteger(snapshot.hintsUsed) ? snapshot.hintsUsed : 0;
+  state.hintedPages = new Set(Array.isArray(snapshot.hintedPages) ? snapshot.hintedPages : []);
+  state.hintsUsed = state.hintedPages.size || (Number.isInteger(snapshot.hintsUsed) ? snapshot.hintsUsed : 0);
   state.startedAt = snapshot.startedAt || Date.now();
   state.totalPausedMs = Number.isInteger(snapshot.totalPausedMs) ? snapshot.totalPausedMs : 0;
   state.pauseStartedAt = null;
@@ -476,7 +498,7 @@ function applySnapshot(snapshot) {
 
 function updateHistory(replace = false) {
   const method = replace ? "replaceState" : "pushState";
-  history[method](gameSnapshot(), "", location.pathname);
+  history[method](gameSnapshot(), "", pathForMode(state.mode));
 }
 
 function pathMoveText(path) {
@@ -569,13 +591,56 @@ function dailyResultText() {
   ].join("\n");
 }
 
+function markHintUsedForCurrentPage() {
+  if (!state.current || state.hintedPages.has(state.current)) return;
+  state.hintedPages.add(state.current);
+  state.hintsUsed = Math.max(state.hintsUsed, state.hintedPages.size);
+  saveGameState();
+}
+
+const ICONS = {
+  copy: "M8 2h9c1.1 0 2 .9 2 2v11h-2V4H8V2ZM5 6h9c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2V8c0-1.1.9-2 2-2Zm0 2v12h9V8H5Z",
+  check: "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z",
+  info: "M11 17h2v-6h-2v6Zm1-8.75c.69 0 1.25-.56 1.25-1.25S12.69 5.75 12 5.75 10.75 6.31 10.75 7 11.31 8.25 12 8.25ZM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z"
+};
+
+function iconSvg(pathData) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("aria-hidden", "true");
+
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", pathData);
+  svg.append(path);
+  return svg;
+}
+
+function setButtonLabel(button, label, iconName = null, iconSide = "right") {
+  button.replaceChildren();
+  if (iconName && iconSide === "left") button.append(iconSvg(ICONS[iconName]));
+  const text = document.createElement("span");
+  text.textContent = label;
+  button.append(text);
+  if (iconName && iconSide !== "left") button.append(iconSvg(ICONS[iconName]));
+}
+
+function setShareButtonDefault(button) {
+  setButtonLabel(button, "Share score", "copy");
+}
+
+function setShareButtonCopied(button) {
+  setButtonLabel(button, "Copied", "check");
+}
+
 async function copyDailyResults(button) {
   const text = dailyResultText();
   try {
     await navigator.clipboard.writeText(text);
-    button.textContent = "Copied";
+    setShareButtonCopied(button);
     window.setTimeout(() => {
-      button.textContent = "Copy results";
+      setShareButtonDefault(button);
     }, 1400);
   } catch {
     const textarea = document.createElement("textarea");
@@ -587,9 +652,13 @@ async function copyDailyResults(button) {
     textarea.select();
     const copied = document.execCommand("copy");
     textarea.remove();
-    button.textContent = copied ? "Copied" : "Copy failed";
+    if (copied) {
+      setShareButtonCopied(button);
+    } else {
+      setButtonLabel(button, "Copy failed");
+    }
     window.setTimeout(() => {
-      button.textContent = "Copy results";
+      setShareButtonDefault(button);
     }, 1400);
   }
 }
@@ -598,6 +667,7 @@ async function updateRevealWord() {
   if (!state.revealPath) return;
   const path = await shortestPath(state.current, state.target);
   setRevealPath(Boolean(path?.[1]), path?.[1] || null);
+  if (path?.[1]) markHintUsedForCurrentPage();
 }
 
 async function classifyMove(nextWord) {
@@ -623,6 +693,10 @@ function render(entry) {
   if (isWin && !state.endedAt) {
     state.endedAt = Date.now();
     saveGameState();
+  }
+  if (isWin && state.mode === "daily") {
+    els.undo.disabled = true;
+    for (const button of els.path.querySelectorAll("button")) button.disabled = true;
   }
   els.playArea.classList.toggle("win", isWin);
   els.neighbors.classList.toggle("win-layout", isWin);
@@ -658,14 +732,14 @@ function render(entry) {
     const detailsButton = document.createElement("button");
     detailsButton.type = "button";
     detailsButton.className = "win-details";
-    detailsButton.textContent = "Details";
+    setButtonLabel(detailsButton, "Details", "info");
     detailsButton.addEventListener("click", openWinDetails);
 
     if (state.mode === "daily") {
       const copyButton = document.createElement("button");
       copyButton.type = "button";
       copyButton.className = "win-copy";
-      copyButton.textContent = "Copy results";
+      setShareButtonDefault(copyButton);
       copyButton.addEventListener("click", () => copyDailyResults(copyButton));
       panel.append(title, word, summary, detailsButton, copyButton);
     } else {
@@ -676,7 +750,13 @@ function render(entry) {
     button.type = "button";
     button.className = "win-new-game";
     button.textContent = state.mode === "daily" ? "Freeplay →" : "New freeplay →";
-    button.addEventListener("click", newGame);
+    button.addEventListener("click", () => {
+      if (state.mode === "daily") {
+        goToFreeplay(false);
+      } else {
+        newFreeplayGame(true);
+      }
+    });
 
     panel.append(button);
     els.neighbors.append(panel);
@@ -717,7 +797,7 @@ async function navigate(word, push = false, moveType = null) {
   try {
     entry = await loadEntry(word);
   } catch {
-    await newGame();
+    await newFreeplayGame();
     return false;
   }
   state.current = word;
@@ -790,7 +870,7 @@ async function undoMove() {
   }
 }
 
-async function startGame({ start, target, mode = "freeplay", puzzleNumber = todayPuzzleNumber(), path = [start], moveTypes = [], hintsUsed = 0, startedAt = Date.now(), totalPausedMs = 0, endedAt = null }, replaceHistory = true) {
+async function startGame({ start, target, mode = "freeplay", puzzleNumber = todayPuzzleNumber(), path = [start], moveTypes = [], hintedPages = [], hintsUsed = 0, startedAt = Date.now(), totalPausedMs = 0, endedAt = null }, replaceHistory = true) {
   resetAssist();
   state.undoSnapshot = null;
   state.celebratedWinKey = null;
@@ -800,7 +880,8 @@ async function startGame({ start, target, mode = "freeplay", puzzleNumber = toda
   state.target = target;
   state.path = [...path];
   state.moveTypes = [...moveTypes];
-  state.hintsUsed = hintsUsed;
+  state.hintedPages = new Set(hintedPages);
+  state.hintsUsed = state.hintedPages.size || hintsUsed;
   state.startedAt = startedAt;
   state.totalPausedMs = totalPausedMs;
   state.pauseStartedAt = null;
@@ -819,25 +900,51 @@ async function startGame({ start, target, mode = "freeplay", puzzleNumber = toda
   updateHistory(replaceHistory);
 }
 
-async function startDailyPuzzle() {
+async function startDailyPuzzle(replaceHistory = true) {
+  const savedDaily = loadSavedDailyGameState();
+  if (savedDaily) {
+    await startGame(savedDaily, replaceHistory);
+    return;
+  }
+
   const game = await dailyGame();
   await startGame({
     start: game.start,
     target: game.target,
     mode: "daily",
     puzzleNumber: game.puzzleNumber
-  });
+  }, replaceHistory);
 }
 
-async function newGame() {
+async function newFreeplayGame(replaceHistory = appRoute() === "freeplay") {
   const game = await randomGame();
   const start = game?.start || await randomWord();
   const target = game?.target || await chooseTarget(start);
-  await startGame({ start, target, mode: "freeplay" });
+  await startGame({ start, target, mode: "freeplay" }, replaceHistory);
+}
+
+async function startFreeplay(replaceHistory = true) {
+  const savedFreeplay = loadSavedFreeplayGameState();
+  if (savedFreeplay) {
+    await startGame(savedFreeplay, replaceHistory);
+    return;
+  }
+  await newFreeplayGame(replaceHistory);
+}
+
+async function goToDaily(replaceHistory = appRoute() === "daily") {
+  await startDailyPuzzle(replaceHistory);
+}
+
+async function goToFreeplay(replaceHistory = appRoute() === "freeplay") {
+  await startFreeplay(replaceHistory);
 }
 
 window.addEventListener("popstate", async (event) => {
-  if (!event.state) return;
+  if (!event.state) {
+    loadCurrentRoute(true).catch(() => startDailyPuzzle(true));
+    return;
+  }
   resetAssist({ preserveReveal: state.revealPath });
   applySnapshot(event.state);
   const entry = await loadEntry(state.current);
@@ -874,8 +981,7 @@ els.hint.addEventListener("click", async () => {
   try {
     if (state.visibleNeighbors.some((neighbor) => neighbor.word === state.target)) {
       state.hints = new Set([state.target]);
-      state.hintsUsed += 1;
-      saveGameState();
+      markHintUsedForCurrentPage();
       const entry = await loadEntry(state.current);
       render(entry);
       return;
@@ -900,8 +1006,7 @@ els.hint.addEventListener("click", async () => {
 
     state.hints = new Set(best.map((item) => item.word));
     if (best.length) {
-      state.hintsUsed += 1;
-      saveGameState();
+      markHintUsedForCurrentPage();
     }
     const entry = await loadEntry(state.current);
     render(entry);
@@ -929,6 +1034,7 @@ els.revealPath.addEventListener("click", async () => {
     const path = await shortestPath(state.current, state.target);
     if (runId !== assistRunId) return;
     setRevealPath(Boolean(path?.[1]), path?.[1] || null);
+    if (path?.[1]) markHintUsedForCurrentPage();
     const entry = await loadEntry(state.current);
     render(entry);
   } catch {
@@ -938,20 +1044,37 @@ els.revealPath.addEventListener("click", async () => {
   }
 });
 
-els.newGame.addEventListener("click", newGame);
+els.wordmark.addEventListener("click", (event) => {
+  event.preventDefault();
+  goToDaily(appRoute() === "daily").catch(() => {});
+});
+els.newGame.addEventListener("click", () => {
+  if (state.mode === "daily") {
+    goToFreeplay(false).catch(() => {});
+  } else {
+    newFreeplayGame(true).catch(() => {});
+  }
+});
 
-const params = new URLSearchParams(location.search);
-const initialWord = params.get("word");
-const initialTarget = params.get("target");
-const savedGame = loadSavedGameState();
+async function loadCurrentRoute(replaceHistory = true) {
+  const params = new URLSearchParams(location.search);
+  const initialWord = params.get("word");
+  const initialTarget = params.get("target");
 
-if (initialWord && initialTarget) {
-  startGame({ start: initialWord, target: initialTarget, mode: "freeplay" }).catch(startDailyPuzzle);
-} else if (savedGame) {
-  startGame(savedGame).catch(startDailyPuzzle);
-} else {
-  startDailyPuzzle();
+  if (initialWord && initialTarget) {
+    await startGame({ start: initialWord, target: initialTarget, mode: "freeplay" }, replaceHistory);
+    return;
+  }
+
+  if (appRoute() === "freeplay") {
+    await startFreeplay(replaceHistory);
+    return;
+  }
+
+  await startDailyPuzzle(replaceHistory);
 }
+
+loadCurrentRoute(true).catch(() => startDailyPuzzle(true));
 
 if (!hasSeenHowTo()) {
   requestAnimationFrame(() => openHowTo());

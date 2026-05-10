@@ -61,6 +61,7 @@ button:focus-visible,
   color: var(--ink);
   font-size: 1.45rem;
   font-weight: 850;
+  text-decoration: none;
 }
 
 .top-actions {
@@ -469,6 +470,29 @@ button:active,
 
 .win-details {
   margin-top: 8px;
+}
+
+.win-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.win-details {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-color: rgba(37, 109, 133, 0.55);
+  background: transparent;
+  color: var(--accent);
+}
+
+.win-details svg,
+.win-copy svg {
+  flex: 0 0 auto;
+  fill: currentColor;
 }
 
 .win-puzzle {

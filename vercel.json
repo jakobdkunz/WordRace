@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/freeplay",
+      "destination": "/index.html"
+    }
+  ]
+}
