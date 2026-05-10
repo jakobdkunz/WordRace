@@ -1,5 +1,7 @@
 const cache = new Map();
 const pathCache = new Map();
+const playablePathCache = new Map();
+const playableNeighborsCache = new Map();
 const preloading = new Set();
 const DISPLAY_NEIGHBOR_COUNT = 12;
 const MIN_PROGRESSIVE_OPTIONS = 3;
@@ -194,23 +196,23 @@ function shuffle(values, seed) {
   return result;
 }
 
-async function distanceToTarget(word) {
-  const path = await shortestPath(word, state.target);
+async function distanceToTarget(word, target = state.target) {
+  const path = await shortestPath(word, target);
   return path ? path.length - 1 : Infinity;
 }
 
-async function selectVisibleNeighbors(entry) {
+async function selectVisibleNeighbors(entry, target = state.target) {
   const visible = graphNeighbors(entry).map((neighbor) => ({ ...neighbor }));
-  if (entry.word === state.target) return visible;
+  if (entry.word === target) return visible;
 
-  const currentDistance = await distanceToTarget(entry.word);
+  const currentDistance = await distanceToTarget(entry.word, target);
   if (!Number.isFinite(currentDistance)) return visible;
 
   const visibleWords = new Set(visible.map((neighbor) => neighbor.word));
   const visibleDistances = await Promise.all(visible.map(async (neighbor, index) => ({
     index,
     word: neighbor.word,
-    distance: await distanceToTarget(neighbor.word)
+    distance: await distanceToTarget(neighbor.word, target)
   })));
   const progressiveVisible = visibleDistances
     .filter((item) => item.distance < currentDistance)
@@ -223,18 +225,18 @@ async function selectVisibleNeighbors(entry) {
     visibleDistances
       .filter((item) => item.distance >= currentDistance)
       .map((item) => item.index),
-    `${entry.word}:${state.target}:slots`
+    `${entry.word}:${target}:slots`
   ).slice(0, needed);
   if (!replacementIndexes.length) return visible;
 
   const extras = await Promise.all(entry.neighbors.slice(DISPLAY_NEIGHBOR_COUNT).map(async (neighbor) => ({
     ...neighbor,
-    distance: await distanceToTarget(neighbor.word)
+    distance: await distanceToTarget(neighbor.word, target)
   })));
   const additions = extras
     .filter((neighbor) => {
       if (visibleWords.has(neighbor.word)) return false;
-      if (neighbor.word === state.target && currentDistance > 2) return false;
+      if (neighbor.word === target && currentDistance > 2) return false;
       return neighbor.distance < currentDistance;
     })
     .sort((a, b) => a.distance - b.distance || b.score - a.score)
@@ -250,6 +252,52 @@ async function selectVisibleNeighbors(entry) {
   }
 
   return visible;
+}
+
+async function playableNeighbors(entry, target) {
+  const key = pathKey(entry.word, target);
+  if (!playableNeighborsCache.has(key)) {
+    playableNeighborsCache.set(
+      key,
+      selectVisibleNeighbors(entry, target).then((neighbors) => neighbors.map((neighbor) => neighbor.word))
+    );
+  }
+  return playableNeighborsCache.get(key);
+}
+
+async function shortestPlayablePath(start, target) {
+  if (start === target) return [start];
+
+  const key = pathKey(start, target);
+  if (playablePathCache.has(key)) return playablePathCache.get(key);
+
+  const queue = [start];
+  const previous = new Map([[start, null]]);
+  let index = 0;
+  let result = null;
+
+  while (index < queue.length && !result) {
+    const word = queue[index++];
+    let entry;
+    try {
+      entry = await loadEntry(word);
+    } catch {
+      continue;
+    }
+
+    for (const neighbor of await playableNeighbors(entry, target)) {
+      if (previous.has(neighbor)) continue;
+      previous.set(neighbor, word);
+      if (neighbor === target) {
+        result = buildPath(previous, target);
+        break;
+      }
+      queue.push(neighbor);
+    }
+  }
+
+  playablePathCache.set(key, result);
+  return result;
 }
 
 async function refreshVisibleNeighbors(entry) {
@@ -558,7 +606,10 @@ async function openWinDetails() {
 
   openDialog(els.detailsDialog);
 
-  const shortest = await shortestPath(playerPath[0], state.target);
+  const playableShortest = await shortestPlayablePath(playerPath[0], state.target);
+  const shortest = !playableShortest || playerPath.length < playableShortest.length
+    ? playerPath
+    : playableShortest;
   els.detailsContent.replaceChildren(
     createDetailsSection("Your path", playerPath),
     createDetailsSection("Shortest path", shortest)
