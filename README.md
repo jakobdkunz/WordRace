@@ -1,6 +1,6 @@
-# Semantipedia
+# wordrace
 
-A semantic word-navigation game inspired by Semantle and the Wikipedia Game. Start at one word, aim for the target word, and move by choosing from nearby words generated from GloVe embeddings.
+A semantic word-navigation game inspired by [Semantle](https://semantle.com/) and the [Wikipedia Game](https://www.thewikigame.com/). Start at one word, aim for the target word, and move by choosing from nearby words generated from GloVe embeddings.
 
 ## Run locally
 
