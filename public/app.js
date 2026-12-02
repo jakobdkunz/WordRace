@@ -656,9 +656,9 @@ function dailyResultText() {
   return [
     `wordrace #${state.puzzleNumber}`,
     `"${state.path[0]}" -> "${state.target}"`,
-    "",
     `solved in ${elapsed} using ${moves} ${moves === 1 ? "move" : "moves"} and ${state.hintsUsed} ${state.hintsUsed === 1 ? "hint" : "hints"}!`,
-    resultBlocks()
+    resultBlocks(),
+    "https://wordrace.jakobkunz.com"
   ].join("\n");
 }
 
