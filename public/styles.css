@@ -741,6 +741,77 @@ button:active,
   font-weight: 700;
 }
 
+.path-loading {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 22px 0 8px;
+}
+
+.path-loading .message {
+  margin: 0;
+  font-weight: 650;
+}
+
+.path-loading-track {
+  display: flex;
+  align-items: center;
+}
+
+.path-loading-node {
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(37, 109, 133, 0.16);
+  border-radius: 5px;
+  background: #eef7f4;
+  animation: path-loading-node 1.6s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 160ms);
+}
+
+.path-loading-link {
+  width: 22px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line);
+  animation: path-loading-link 1.6s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 160ms);
+}
+
+@keyframes path-loading-node {
+  0%,
+  55%,
+  100% {
+    border-color: rgba(37, 109, 133, 0.16);
+    background: #eef7f4;
+    transform: scale(1);
+  }
+
+  18% {
+    border-color: var(--accent);
+    background: var(--accent);
+    transform: scale(1.2);
+  }
+}
+
+@keyframes path-loading-link {
+  0%,
+  55%,
+  100% {
+    background: var(--line);
+  }
+
+  18% {
+    background: var(--accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .path-loading-node,
+  .path-loading-link {
+    animation: none;
+  }
+}
+
 @media (max-width: 760px) {
   body {
     overflow: hidden;

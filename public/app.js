@@ -240,8 +240,10 @@ async function selectVisibleNeighbors(entry, target = state.target) {
   const additions = extras
     .filter((neighbor) => {
       if (visibleWords.has(neighbor.word)) return false;
-      if (neighbor.word === target && currentDistance > 2) return false;
-      return neighbor.distance < currentDistance;
+      // Only swap in words exactly one step closer. Bigger jumps would be
+      // shortcuts that graph.json doesn't know about, so "show path", hints
+      // and move scoring would no longer reflect the true shortest path.
+      return neighbor.distance === currentDistance - 1;
     })
     .sort((a, b) => a.distance - b.distance || b.score - a.score)
     .slice(0, replacementIndexes.length);
@@ -611,14 +613,41 @@ function createDetailsSection(title, path) {
   return section;
 }
 
+// A row of word "chips" that light up left to right, like a path being traced.
+function createPathLoading(text, nodeCount = 5) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "path-loading";
+  wrapper.setAttribute("role", "status");
+
+  const track = document.createElement("div");
+  track.className = "path-loading-track";
+  track.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < nodeCount; i += 1) {
+    if (i > 0) {
+      const link = document.createElement("span");
+      link.className = "path-loading-link";
+      link.style.setProperty("--i", String(i - 0.5));
+      track.append(link);
+    }
+    const node = document.createElement("span");
+    node.className = "path-loading-node";
+    node.style.setProperty("--i", String(i));
+    track.append(node);
+  }
+
+  const label = document.createElement("p");
+  label.className = "message";
+  label.textContent = text;
+
+  wrapper.append(track, label);
+  return wrapper;
+}
+
 async function openWinDetails() {
   const playerPath = [...state.path];
   els.detailsContent.replaceChildren();
 
-  const loading = document.createElement("p");
-  loading.className = "message";
-  loading.textContent = "calculating shortest path...";
-  els.detailsContent.append(loading);
+  els.detailsContent.append(createPathLoading("calculating shortest path..."));
 
   openDialog(els.detailsDialog);
 
